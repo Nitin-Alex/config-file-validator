@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Check for the latest Go 1.26 patch in CI instead of selecting an older cached toolchain that does not satisfy go.mod.
 - Sanitize cache directory host names and support rooted POSIX-style paths in justfile import resolution for cross-platform compatibility (#722).
 - Upgrade vulnerable transitive website dependencies `cross-spawn` and `websocket-driver`.
+- Apply `--depth` the same way for every search path. With the default search path (`.`), `--depth` previously went one directory deeper than requested, so `--depth=0` still checked subdirectories.
 
 ## [3.0.0] - 2026-09-30
 

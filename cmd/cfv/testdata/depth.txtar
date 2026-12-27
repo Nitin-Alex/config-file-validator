@@ -15,6 +15,23 @@ stdout '✓.*root.good.json'
 stdout '✓.*sub.good.yaml'
 stdout '✓.*deep.good.toml'
 
+# the current directory follows the same rules
+cd root
+exec cfv check -depth=0 .
+stdout '✓.*root.good.json'
+! stdout 'sub'
+
+exec cfv check -depth=1 .
+stdout '✓.*root.good.json'
+stdout '✓.*sub.good.yaml'
+! stdout 'deep'
+
+# and so does the default search path
+exec cfv check -depth=0
+stdout '✓.*root.good.json'
+! stdout 'sub'
+cd ..
+
 # negative depth should fail
 ! exec cfv check -depth=-1 .
 

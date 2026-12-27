@@ -223,18 +223,12 @@ func (fsf *FileSystemFinder) matchFileInRoot(
 }
 
 func (fsf *FileSystemFinder) checkDirsForFile(rootAbs, fileDir string) error {
-	var depth int
-	if fsf.Depth != nil {
-		depth = *fsf.Depth
-	}
-	maxDepth := strings.Count(rootAbs, string(os.PathSeparator)) + depth
-
 	for _, dir := range dirsFromRoot(rootAbs, fileDir) {
 		info, err := os.Stat(dir)
 		if err != nil {
 			return err
 		}
-		if err := fsf.handleDir(dir, fs.FileInfoToDirEntry(info), maxDepth); err != nil {
+		if err := fsf.handleDir(dir, fs.FileInfoToDirEntry(info), rootAbs); err != nil {
 			return err
 		}
 	}
@@ -295,11 +289,6 @@ func (fsf *FileSystemFinder) findOne(pathRoot string, seenMap map[string]struct{
 		return nil, err
 	}
 
-	var depth int
-	if fsf.Depth != nil {
-		depth = *fsf.Depth
-	}
-
 	var gim *gitignoreMatcher
 	if fsf.Gitignore || len(fsf.IgnoreFiles) > 0 {
 		gim = newGitignoreMatcher(pathRoot)
@@ -315,8 +304,6 @@ func (fsf *FileSystemFinder) findOne(pathRoot string, seenMap map[string]struct{
 		}
 	}
 
-	maxDepth := strings.Count(pathRoot, string(os.PathSeparator)) + depth
-
 	err := filepath.WalkDir(pathRoot,
 		func(path string, dirEntry fs.DirEntry, err error) error {
 			if err != nil {
@@ -330,7 +317,7 @@ func (fsf *FileSystemFinder) findOne(pathRoot string, seenMap map[string]struct{
 					}
 					gim.pushDir(path)
 				}
-				return fsf.handleDir(path, dirEntry, maxDepth)
+				return fsf.handleDir(path, dirEntry, pathRoot)
 			}
 
 			if gim != nil && gim.match(path, false) {
@@ -482,12 +469,23 @@ func findRepoRoot(absDir string) string {
 	}
 }
 
-func (fsf *FileSystemFinder) handleDir(path string, dirEntry fs.DirEntry, maxDepth int) error {
+func (fsf *FileSystemFinder) handleDir(path string, dirEntry fs.DirEntry, root string) error {
 	_, isExcluded := fsf.ExcludeDirs[dirEntry.Name()]
-	if isExcluded || (fsf.Depth != nil && strings.Count(path, string(os.PathSeparator)) > maxDepth) {
+
+	if isExcluded || (fsf.Depth != nil && dirDepth(root, path) > *fsf.Depth) {
 		return filepath.SkipDir
 	}
+
 	return nil
+}
+
+// dirDepth returns how many levels dir is below root. The root itself is 0.
+func dirDepth(root, dir string) int {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == "." {
+		return 0
+	}
+	return strings.Count(rel, string(os.PathSeparator)) + 1
 }
 
 func (fsf *FileSystemFinder) handleFile(path string, dirEntry fs.DirEntry, seenMap map[string]struct{}, matchingFiles *[]FileMetadata) error {
