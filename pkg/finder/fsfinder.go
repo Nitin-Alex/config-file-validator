@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -352,6 +353,12 @@ type gitignoreMatcher struct {
 	matcher       gitignore.Matcher
 	absPathRoot   string
 	loadGitignore bool
+
+	// baseDir is the directory that pattern domains and matched paths are
+	// relative to: the repository root when .gitignore files are loaded, the
+	// search path otherwise. Git anchors patterns such as "/build" to the
+	// directory of the file that declares them, which can be above the search path.
+	baseDir string
 }
 
 func newGitignoreMatcher(pathRoot string) *gitignoreMatcher {
@@ -360,7 +367,7 @@ func newGitignoreMatcher(pathRoot string) *gitignoreMatcher {
 		return nil
 	}
 
-	return &gitignoreMatcher{absPathRoot: absPathRoot}
+	return &gitignoreMatcher{absPathRoot: absPathRoot, baseDir: absPathRoot}
 }
 
 func (gim *gitignoreMatcher) loadRepoGitignore() {
@@ -369,6 +376,7 @@ func (gim *gitignoreMatcher) loadRepoGitignore() {
 		return
 	}
 	gim.loadGitignore = true
+	gim.baseDir = repoRoot
 
 	// Load system and global patterns (reads 1-2 config files).
 	// Errors are ignored — a missing or broken gitconfig should not
@@ -384,16 +392,37 @@ func (gim *gitignoreMatcher) loadRepoGitignore() {
 
 	// Load .gitignore files from repo root up to (not including) the search path.
 	// The search path's own .gitignore is loaded by pushDir during WalkDir.
-	// Patterns from ancestor directories use nil domain so they apply globally.
 	if repoRoot != gim.absPathRoot {
-		rel, _ := filepath.Rel(repoRoot, gim.absPathRoot)
-		segments := strings.Split(rel, string(os.PathSeparator))
+		segments := gim.pathSegments(gim.absPathRoot)
 		cur := repoRoot
-		for _, seg := range segments {
-			gim.loadFile(filepath.Join(cur, ".gitignore"), nil)
+		for i, seg := range segments {
+			gim.loadFile(filepath.Join(cur, ".gitignore"), segments[:i])
 			cur = filepath.Join(cur, seg)
 		}
+		gim.unignoreSearchPath(segments)
 	}
+}
+
+// unignoreSearchPath drops the patterns that ignore the search path itself.
+// The user asked for that directory explicitly, so it is searched even when
+// Git ignores it. The remaining patterns still apply inside it.
+func (gim *gitignoreMatcher) unignoreSearchPath(segments []string) {
+	if !gitignore.NewMatcher(gim.patterns).Match(segments, true) {
+		return
+	}
+	gim.patterns = slices.DeleteFunc(gim.patterns, func(p gitignore.Pattern) bool {
+		return p.Match(segments, true) == gitignore.Exclude
+	})
+}
+
+// pathSegments splits path, relative to baseDir, into its components.
+// It returns nil for baseDir itself.
+func (gim *gitignoreMatcher) pathSegments(path string) []string {
+	rel, err := filepath.Rel(gim.baseDir, path)
+	if err != nil || rel == "." {
+		return nil
+	}
+	return strings.Split(rel, string(os.PathSeparator))
 }
 
 func (gim *gitignoreMatcher) loadIgnoreFiles(ignoreFiles []string) {
@@ -403,16 +432,8 @@ func (gim *gitignoreMatcher) loadIgnoreFiles(ignoreFiles []string) {
 			continue
 		}
 		ignoreFilePath := filepath.Join(gim.absPathRoot, ignoreFile)
-		gim.loadFile(ignoreFilePath, gim.domainForIgnoreFile(ignoreFilePath))
+		gim.loadFile(ignoreFilePath, gim.pathSegments(filepath.Dir(ignoreFilePath)))
 	}
-}
-
-func (gim *gitignoreMatcher) domainForIgnoreFile(path string) []string {
-	relDir, err := filepath.Rel(gim.absPathRoot, filepath.Dir(path))
-	if err != nil || relDir == "." {
-		return nil
-	}
-	return strings.Split(relDir, string(os.PathSeparator))
 }
 
 func (gim *gitignoreMatcher) refreshMatcher() {
@@ -431,12 +452,7 @@ func (gim *gitignoreMatcher) pushDir(dir string) {
 		return
 	}
 	before := len(gim.patterns)
-	rel, _ := filepath.Rel(gim.absPathRoot, dir)
-	var domain []string
-	if rel != "" && rel != "." {
-		domain = strings.Split(rel, string(os.PathSeparator))
-	}
-	gim.loadFile(filepath.Join(dir, ".gitignore"), domain)
+	gim.loadFile(filepath.Join(dir, ".gitignore"), gim.pathSegments(dir))
 	if len(gim.patterns) != before {
 		gim.matcher = gitignore.NewMatcher(gim.patterns)
 	}
@@ -463,9 +479,7 @@ func (gim *gitignoreMatcher) loadFile(path string, domain []string) {
 }
 
 func (gim *gitignoreMatcher) match(path string, isDir bool) bool {
-	relPath, _ := filepath.Rel(gim.absPathRoot, path)
-	parts := strings.Split(relPath, string(os.PathSeparator))
-	return gim.matcher.Match(parts, isDir)
+	return gim.matcher.Match(gim.pathSegments(path), isDir)
 }
 
 // findRepoRoot walks up from an absolute path looking for a .git directory.

@@ -1,0 +1,72 @@
+# --gitignore on a subdirectory follows the .gitignore files above it
+exec git init project
+cd project
+
+# Patterns are relative to the .gitignore that declares them
+exec cfv check --gitignore src
+stdout '✓.*src.app.json'
+stdout '✓.*src.build.tracked.json'
+! stdout 'src.gen'
+! stdout 'src.app.gen'
+! stdout 'temp.json'
+
+# Checking the whole repository gives the same answer for src
+exec cfv check --gitignore .
+stdout '✓.*src.app.json'
+stdout '✓.*src.build.tracked.json'
+! stdout 'src.gen'
+! stdout 'src.app.gen'
+! stdout 'temp.json'
+! stdout 'project.build'
+
+# The same from inside the subdirectory
+cd src
+exec cfv check --gitignore
+stdout '✓.*src.build.tracked.json'
+! stdout 'src.gen'
+cd ..
+
+# A .gitignore between the repository root and the search path
+exec cfv check --gitignore src/app
+stdout '✓.*src.app.main.json'
+! stdout 'src.app.gen'
+
+# An ignored directory is still checked when it is the search path,
+# and the other patterns still apply inside it
+exec cfv check --gitignore build
+stdout '✓.*build.out.json'
+! stdout 'temp.json'
+
+# So is an ignored file when it is named explicitly
+exec cfv check --gitignore src/gen/out.json
+stdout '✓.*src.gen.out.json'
+
+# --ignore-file stays relative to the search path
+exec cfv check --gitignore --ignore-file=.cfvignore src
+stdout '✓.*src.app.json'
+! stdout 'tracked.json'
+
+-- project/.gitignore --
+/build
+src/gen/
+temp.json
+-- project/build/out.json --
+{}
+-- project/build/temp.json --
+{}
+-- project/src/.gitignore --
+app/gen/
+-- project/src/.cfvignore --
+/build
+-- project/src/app.json --
+{}
+-- project/src/temp.json --
+{}
+-- project/src/build/tracked.json --
+{}
+-- project/src/gen/out.json --
+{}
+-- project/src/app/main.json --
+{}
+-- project/src/app/gen/out.json --
+{}

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Check for the latest Go 1.26 patch in CI instead of selecting an older cached toolchain that does not satisfy go.mod.
 - Sanitize cache directory host names and support rooted POSIX-style paths in justfile import resolution for cross-platform compatibility (#722).
 - Upgrade vulnerable transitive website dependencies `cross-spawn` and `websocket-driver`.
+- Apply `.gitignore` files above the search path relative to their own directory, as Git does. When checking a subdirectory with `--gitignore`, patterns such as `src/gen/` were not applied and patterns such as `/build` skipped files that Git tracks.
 
 ## [3.0.0] - 2026-09-30
 
